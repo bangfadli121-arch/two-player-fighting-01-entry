@@ -37,13 +37,14 @@ Press **Enter** on the title screen to fight. **Enter** again after a match for 
 - **Special** — a fireball (Kira) or water wave (Noko) that travels across the arena. Costs 50 meter; meter builds when you land hits and when you take them.
 - **Block** — hold the block key to cut damage to 1 chip point. Blocking the wrong way (facing away) does nothing, so spacing matters.
 - **Counter hits** — catching the opponent mid-startup deals +25% damage and shows a COUNTER! callout.
-- Hits land with hit-stop, screen shake, knockback slide, slash arcs, sparks and floating damage numbers; a blocked hit shows a blue guard spark instead. Jump over a projectile to dodge it — it flies at chest height.
+- Hits land with hit-stop, screen shake, knockback slide, slash arcs, sparks and floating damage numbers; a blocked hit shows a blue guard spark instead. Jump over a projectile to dodge it — it flies at chest height. Heavy hits also fire a white impact flash, a star burst at the hit point, and a brief camera zoom-in; landings and dashes kick up dust, and fast attacks trail speed lines.
 
 ## Feel and polish
 
+- Both fighters are drawn at one uniform scale taken from their idle pose, so a fighter never grows or shrinks between poses; a knocked-out fighter lies flat at that same scale, and every pose is anchored by the feet on the same floor line, with a warm light pool and a thin contact shadow under each fighter so the boots read as standing on the floor.
 - Synthesized WebAudio sound: punch/kick thuds, guard pings, special whooshes, round bell, KO boom, and a 132 BPM bass-and-hats loop (M mutes).
 - Hit-stop freezes the action on every clean hit; heavy hits shake the screen.
-- Round intro (ROUND 1 … FIGHT!), K.O. banner, winner pose and rematch flow; timer timeout goes to the higher-HP fighter.
+- Round intro (ROUND 1 … FIGHT!), K.O. banner, winner pose and rematch flow; timer timeout goes to the higher-HP fighter. The COUNTER! callout is large with a red-to-gold gradient and a shake; the Tension meter blinks gold when full; embers drift up through the cathedral.
 
 ## Files
 
