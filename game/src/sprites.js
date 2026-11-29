@@ -97,12 +97,21 @@ function loadImage(src) {
   });
 }
 
-// Loads one fighter's sheet and returns { poses, portrait, drawH }.
+// Loads one fighter's sheet and returns { poses, portrait, scale }.
 // portrait is a square canvas cut from the idle pose's head, for the HUD.
+//
+// scale is UNIFORM for the whole fighter: one sheet pixel maps to the same
+// on-screen size in every pose, derived from the idle pose (idle height =
+// FIGHTER_DRAW_H). Never fit each pose's own trimmed box to a fixed height:
+// the sheet draws each pose at a different cell fill, so per-pose fitting
+// inflated wide poses — the KO pose drew 3x wider than idle — and the
+// character visibly grew and shrank between poses. A lying pose is
+// naturally short and wide at the same scale; that is correct, not a bug.
 export async function loadFighterSprites(def) {
   const img = await loadImage(def.sheet);
   const poses = sliceSheet(img);
   const idle = poses[POSES.idle];
+  const scale = FIGHTER_DRAW_H / idle.canvas.height;
   const portrait = document.createElement('canvas');
   portrait.width = 120;
   portrait.height = 120;
@@ -112,7 +121,7 @@ export async function loadFighterSprites(def) {
   const headW = Math.min(idle.canvas.width, headH * 1.15);
   const hx = Math.max(0, Math.floor(idle.anchorX - headW / 2));
   pctx.drawImage(idle.canvas, hx, 0, headW, headH, 0, 0, 120, 120);
-  return { poses, portrait, drawH: FIGHTER_DRAW_H };
+  return { poses, portrait, scale };
 }
 
 export async function loadStage(src) {
@@ -120,13 +129,14 @@ export async function loadStage(src) {
 }
 
 // Draw one trimmed pose so its feet land on (x, groundY). Facing left
-// mirrors the sprite. scale multiplies the standard draw height.
+// mirrors the sprite. scale multiplies the fighter's uniform scale.
 export function drawPose(ctx, sprite, poseIndex, x, groundY, facingRight, scale = 1, alpha = 1) {
   const pose = sprite.poses[poseIndex];
   if (!pose) return;
-  const h = sprite.drawH * scale;
-  const w = (pose.canvas.width / pose.canvas.height) * h;
-  const ax = (pose.anchorX / pose.canvas.width) * w;
+  const s = sprite.scale * scale;
+  const w = pose.canvas.width * s;
+  const h = pose.canvas.height * s;
+  const ax = pose.anchorX * s;
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.translate(x, groundY);
