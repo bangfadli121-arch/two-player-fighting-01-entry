@@ -50,6 +50,25 @@ export function setupShot(match, name) {
     slashBurst(match, 606, GROUND_Y - 175, '#ff7a1a');
     match.floaters.push({ x: 600, y: GROUND_Y - 330, text: '5', color: '#ffffff', size: 34, life: 42 });
     match.banner = { text: 'COUNTER!', sub: '', t: 30, kind: 'counter' };
+    // GG impact frame: white flash + camera punch-in + star burst +
+    // speed streaks trailing the punch.
+    match.flash = 1; match.flashX = 606; match.flashY = GROUND_Y - 175;
+    match.zoomT = 10; match.zoomMax = 14; match.zoomX = 606; match.zoomY = GROUND_Y - 175;
+    for (let i = 0; i < 8; i++) {
+      match.particles.push({
+        x: 606 + (match.rng() - 0.5) * 90, y: GROUND_Y - 175 + (match.rng() - 0.5) * 90,
+        vx: (match.rng() - 0.5) * 3, vy: (match.rng() - 0.5) * 3,
+        life: 20, maxLife: 24, kind: 'star', color: '#ff7a1a', grav: 0.05,
+        size: 6 + match.rng() * 4,
+      });
+    }
+    for (let i = 0; i < 5; i++) {
+      match.particles.push({
+        x: 520 - i * 36 - match.rng() * 20, y: GROUND_Y - 200 + (match.rng() - 0.5) * 70,
+        vx: -14, vy: 0, life: 10, maxLife: 12, kind: 'speed', color: '#ffd9b0', grav: 0,
+        size: 34 + match.rng() * 26,
+      });
+    }
     return 'fight';
   }
 
@@ -74,6 +93,24 @@ export function setupShot(match, name) {
       x: 830, y: GROUND_Y - 200, vx: 0, vy: 0,
       life: 20, maxLife: 28, kind: 'guard', color: '#7fe3ff', size: 4,
     });
+    // Star sparks where the fireball meets the guard + speed streaks
+    // trailing the projectile. Noko's meter is full, so his Tension bar
+    // throbs gold in this shot.
+    for (let i = 0; i < 6; i++) {
+      match.particles.push({
+        x: 830 + (match.rng() - 0.5) * 70, y: GROUND_Y - 200 + (match.rng() - 0.5) * 70,
+        vx: (match.rng() - 0.5) * 3, vy: (match.rng() - 0.5) * 3,
+        life: 20, maxLife: 24, kind: 'star', color: '#7fe3ff', grav: 0.05,
+        size: 5 + match.rng() * 4,
+      });
+    }
+    for (let i = 0; i < 4; i++) {
+      match.particles.push({
+        x: 690 - 60 - i * 34, y: GROUND_Y - 195 + (match.rng() - 0.5) * 50,
+        vx: -14, vy: 0, life: 10, maxLife: 12, kind: 'speed', color: '#ffb347', grav: 0,
+        size: 30 + match.rng() * 24,
+      });
+    }
     return 'fight';
   }
 
@@ -88,6 +125,15 @@ export function setupShot(match, name) {
     match.phase = 'matchEnd';
     match.winner = 0;
     match.banner = { text: 'KIRA WINS', sub: 'Press Enter for a rematch', t: 9999, kind: 'win' };
+    return 'fight';
+  }
+
+  if (name === 'intro') {
+    // Round start: the big FIGHT! callout over both fighters at idle.
+    kira.x = 380; kira.state = 'idle'; kira.stateT = 0;
+    noko.x = 900; noko.state = 'idle'; noko.stateT = 0;
+    match.timerFrames = 60 * 60;
+    match.banner = { text: 'FIGHT!', sub: '', t: 40, kind: 'fight' };
     return 'fight';
   }
 
