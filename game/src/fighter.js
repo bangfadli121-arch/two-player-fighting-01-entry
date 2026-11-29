@@ -1,218 +1,391 @@
-// Ember Clash — one fighter: physics, moves, blocking, damage, meter.
-// States: idle, walk, jump, attack, block, hit, ko, win.
-'use strict';
+// Ember Clash — fighter.js
+// One clear job: a fighter's body, brain and animation.
+// State machine (idle, walk, jump, attack, block, hit, ko, win), physics,
+// hit data, a simple AI for demo mode, and the pose the renderer draws.
+// The pose is joint angles + squash, eased per phase, so nothing snaps.
 
-class Fighter {
-  constructor(def, index, x, facing) {
+import { FLOOR_Y, GRAVITY, WALK_SPEED, JUMP_VELOCITY, MOVES, MAX_HP, MAX_METER, clamp, lerp, easeOutCubic, easeInCubic, easeOutBack, smoothstep } from "./settings.js";
+
+const TAU = Math.PI * 2;
+
+export class Fighter {
+  constructor(def, x, facing) {
     this.def = def;
-    this.index = index;
+    this.name = def.name;
+    this.colors = def.colors;
+    this.height = def.height;
+    this.scale = def.height / 180;
     this.x = x;
-    this.y = EC.GROUND_Y;
+    this.y = FLOOR_Y;
     this.vx = 0;
     this.vy = 0;
-    this.facing = facing; // 1 = faces right, -1 = faces left
-    this.hp = EC.MAX_HP;
+    this.facing = facing; // 1 faces right, -1 faces left
+    this.hp = MAX_HP;
     this.meter = 0;
     this.roundsWon = 0;
-    this.state = 'idle';
-    this.stateT = 0; // frames in current state
-    this.animT = 0; // global animation clock
-    this.attack = null; // active attack record
-    this.attackHasHit = false;
-    this.blocking = false;
-    this.onGround = true;
-    this.specialCooldownUntil = 0;
-    this.cpu = false; // demo-mode AI drives this fighter
-    this.cpuThink = 0;
-  }
-
-  reset(x, facing) {
-    this.x = x; this.y = EC.GROUND_Y; this.vx = 0; this.vy = 0;
-    this.facing = facing; this.hp = EC.MAX_HP; this.meter = 0;
-    this.state = 'idle'; this.stateT = 0; this.attack = null;
-    this.attackHasHit = false; this.blocking = false; this.onGround = true;
-    this.specialCooldownUntil = 0;
-  }
-
-  get width() { return 64; }
-  get height() { return this.state === 'ko' ? 46 : 168; }
-
-  get busy() { return this.state === 'attack' || this.state === 'hit' || this.state === 'ko'; }
-
-  startAttack(kind) {
-    const move = MOVES[kind];
-    if (!move) return false;
-    if (kind === 'special') {
-      if (this.meter < move.meterCost) return false;
-      if (performance.now() < this.specialCooldownUntil) return false;
-      this.meter -= move.meterCost;
-      this.specialCooldownUntil = performance.now() + move.cooldownMs;
-    }
-    this.attack = { kind, move, t: 0, fired: false };
-    this.attackHasHit = false;
-    this.state = 'attack';
+    this.state = "idle";
     this.stateT = 0;
-    if (kind === 'special') AudioSys.special(); else AudioSys.whiff();
+    this.move = null;
+    this.hasHit = false;
+    this.onGround = true;
+    this.walkPhase = Math.random() * TAU;
+    this.squashT = 0;
+    this.flashT = 0;
+    this.guardSparkT = 0;
+    this.ai = false;
+    this.aiTimer = 0;
+    this.aiHold = 0;
+    this.koFall = 0; // 0 standing .. 1 flat on the floor
+    this.winBounce = 0;
+    this.wasAirborne = false;
+  }
+
+  get busy() {
+    return this.state === "punch" || this.state === "kick" || this.state === "special"
+      || this.state === "hit" || this.state === "ko";
+  }
+  get attacking() {
+    return this.state === "punch" || this.state === "kick" || this.state === "special";
+  }
+  get alive() { return this.hp > 0 && this.state !== "ko"; }
+
+  // The active window of the current attack, in state ticks.
+  attackWindow() {
+    if (!this.move) return null;
+    const m = MOVES[this.move];
+    return { start: m.startup, end: m.startup + m.active, move: m };
+  }
+
+  startMove(name, sfx) {
+    const m = MOVES[name];
+    if (name === "special" && this.meter < m.cost) return false;
+    if (name === "special") this.meter -= m.cost;
+    this.state = name;
+    this.move = name;
+    this.stateT = 0;
+    this.hasHit = false;
+    this.vx = 0;
+    if (name === "special") sfx.special();
     return true;
   }
 
-  takeHit(move, attacker, blocked) {
-    if (this.state === 'ko') return 0;
-    let dmg = move.damage;
+  takeHit(move, blocked, sfx) {
+    if (!this.alive) return;
     if (blocked) {
-      dmg = 1; // chip damage through a block
-      this.meter = Math.min(EC.MAX_METER, this.meter + 4);
-      AudioSys.block();
-    } else {
-      this.meter = Math.min(EC.MAX_METER, this.meter + move.meterGain);
-      attacker.meter = Math.min(EC.MAX_METER, attacker.meter + move.meterGain);
-      this.state = 'hit';
+      this.hp = Math.max(0, this.hp - 1);
+      this.meter = Math.min(MAX_METER, this.meter + 4);
+      this.guardSparkT = 8;
+      this.vx = this.facing * -3.5;
+      sfx.block();
+      return;
+    }
+    this.hp = Math.max(0, this.hp - move.damage);
+    this.meter = Math.min(MAX_METER, this.meter + move.damage * 0.8);
+    this.flashT = 7;
+    this.vx = this.facing * -move.push * 0.55;
+    if (this.hp <= 0) {
+      this.state = "ko";
       this.stateT = 0;
-      this.vx = attacker.facing * move.knockback;
-      if (move.damage >= 10) AudioSys.kick(); else AudioSys.punch();
-    }
-    this.hp = Math.max(0, this.hp - dmg);
-    if (this.hp <= 0 && this.state !== 'ko') { this.state = 'ko'; this.stateT = 0; AudioSys.ko(); }
-    return dmg;
-  }
-
-  update(ctrl, foe, projectiles, now) {
-    this.animT++;
-    this.stateT++;
-    if (this.state === 'ko') { this.vx *= 0.9; this.x += this.vx; this.clampArena(); return; }
-
-    // Face the opponent while free.
-    if (!this.busy) this.facing = foe.x >= this.x ? 1 : -1;
-
-    if (this.state === 'hit') {
-      this.x += this.vx;
-      this.vx *= 0.82;
-      if (this.stateT >= 12) { this.state = 'idle'; this.stateT = 0; }
-      this.clampArena();
-      this.applyGravity();
-      return;
-    }
-
-    if (this.state === 'attack') {
-      const a = this.attack;
-      a.t++;
-      const m = a.move;
-      // Special fires its projectile at the end of startup.
-      if (a.kind === 'special' && !a.fired && a.t >= m.startup) {
-        a.fired = true;
-        projectiles.push(new Projectile(this));
-      }
-      // Melee hit lands once during the active window.
-      if (a.kind !== 'special' && !this.attackHasHit && a.t >= m.startup && a.t < m.startup + m.active) {
-        this.attackHasHit = Game.tryMeleeHit(this, foe, m);
-      }
-      if (a.t >= m.startup + m.active + m.recovery) {
-        this.attack = null;
-        this.state = 'idle';
-        this.stateT = 0;
-      }
-      this.applyGravity();
-      this.clampArena();
-      return;
-    }
-
-    // Free state: walk / jump / block / start attacks.
-    this.blocking = !!ctrl.block && this.onGround;
-    if (this.blocking) {
-      this.state = 'block';
-      this.vx = 0;
-    } else if (ctrl.jump && this.onGround) {
-      this.vy = EC.JUMP_VEL;
-      this.onGround = false;
-      this.state = 'jump';
-      AudioSys.jump();
-    } else if (ctrl.left || ctrl.right) {
-      const dir = ctrl.left ? -1 : 1;
-      // Walking backwards while facing the foe still counts as moving.
-      this.vx = dir * EC.WALK_SPEED;
-      this.state = this.onGround ? 'walk' : 'jump';
+      this.move = null;
+      sfx.ko();
     } else {
-      this.vx = 0;
-      this.state = this.onGround ? 'idle' : 'jump';
+      this.state = "hit";
+      this.stateT = 0;
+      this.move = null;
+      sfx.punch();
+    }
+  }
+
+  update(pad, foe, sfx) {
+    this.stateT++;
+    if (this.flashT > 0) this.flashT--;
+    if (this.guardSparkT > 0) this.guardSparkT--;
+    if (this.squashT > 0) this.squashT--;
+
+    // Face the foe whenever free.
+    if (!this.busy && this.alive) {
+      this.facing = foe.x >= this.x ? 1 : -1;
     }
 
-    if (!this.busy) {
-      if (ctrl.punch) this.startAttack('punch');
-      else if (ctrl.kick) this.startAttack('kick');
-      else if (ctrl.special) this.startAttack('special');
+    switch (this.state) {
+      case "idle":
+      case "walk": {
+        let dir = 0;
+        if (pad.left()) dir -= 1;
+        if (pad.right()) dir += 1;
+        if (dir !== 0) {
+          this.state = "walk";
+          this.x += dir * WALK_SPEED;
+          this.walkPhase += 0.16;
+        } else if (this.state === "walk") {
+          this.state = "idle";
+        }
+        if (pad.block() && this.onGround) { this.state = "block"; this.stateT = 0; break; }
+        if (pad.jump() && this.onGround) {
+          this.vy = JUMP_VELOCITY;
+          this.onGround = false;
+          this.state = "jump";
+          this.stateT = 0;
+          this.wasAirborne = true;
+          sfx.jump();
+          break;
+        }
+        if (pad.punch()) { this.startMove("punch", sfx); break; }
+        if (pad.kick()) { this.startMove("kick", sfx); break; }
+        if (pad.special()) { this.startMove("special", sfx); break; }
+        break;
+      }
+      case "jump": {
+        let dir = 0;
+        if (pad.left()) dir -= 1;
+        if (pad.right()) dir += 1;
+        this.x += dir * WALK_SPEED * 0.8;
+        if (pad.punch()) { this.startMove("punch", sfx); break; }
+        if (pad.kick()) { this.startMove("kick", sfx); break; }
+        break;
+      }
+      case "block": {
+        if (!pad.block() || !this.onGround) { this.state = "idle"; this.stateT = 0; }
+        break;
+      }
+      case "punch":
+      case "kick":
+      case "special": {
+        const m = MOVES[this.move];
+        if (this.stateT >= m.startup + m.active + m.recover) {
+          this.state = "idle"; this.stateT = 0; this.move = null;
+        }
+        break;
+      }
+      case "hit": {
+        const stun = this._hitstun || 12;
+        if (this.stateT >= stun) { this.state = "idle"; this.stateT = 0; }
+        break;
+      }
+      case "ko": {
+        this.koFall = Math.min(1, this.koFall + 0.09);
+        break;
+      }
+      case "win": {
+        this.winBounce = (this.winBounce + 0.06) % TAU;
+        break;
+      }
+      default: break;
     }
 
+    // Physics: gravity, floor, arena walls.
+    if (!this.onGround) {
+      this.vy += GRAVITY;
+      this.y += this.vy;
+      if (this.y >= FLOOR_Y) {
+        this.y = FLOOR_Y;
+        this.vy = 0;
+        this.onGround = true;
+        this.squashT = 7;
+        if (this.wasAirborne) { this.wasAirborne = false; sfx.land(); }
+        if (this.state === "jump") { this.state = "idle"; this.stateT = 0; }
+      }
+    }
     this.x += this.vx;
-    this.applyGravity();
-    this.clampArena();
-    // Keep fighters from walking through each other.
-    const push = (this.width / 2 + foe.width / 2 + 6);
-    const dx = foe.x - this.x;
-    if (Math.abs(dx) < push && Math.abs(this.y - foe.y) < 120) {
-      const shove = (push - Math.abs(dx)) / 2 * (dx >= 0 ? -1 : 1);
-      this.x += shove;
-      this.clampArena();
-    }
+    this.vx *= 0.82;
+    if (Math.abs(this.vx) < 0.05) this.vx = 0;
+    this.x = clamp(this.x, 64, 1280 - 64);
   }
 
-  applyGravity() {
-    this.vy += EC.GRAVITY;
-    this.y += this.vy;
-    if (this.y >= EC.GROUND_Y) { this.y = EC.GROUND_Y; this.vy = 0; this.onGround = true; }
-    else this.onGround = false;
-  }
-
-  clampArena() {
-    this.x = Math.max(EC.ARENA_LEFT, Math.min(EC.ARENA_RIGHT, this.x));
-  }
-
-  // Demo-mode brain: walk in, strike in range, block sometimes, fire
-  // a special when the meter is full. Only used with ?demo=1.
-  cpuControl(foe, projectiles) {
-    const ctrl = { left: false, right: false, jump: false, block: false, punch: false, kick: false, special: false };
-    if (this.busy || this.state === 'ko') return ctrl;
-    this.cpuThink--;
+  // --- AI brain (demo mode + attract mode). Drives a virtual pad. ---
+  aiThink(foe, vpad) {
+    this.aiTimer--;
     const dist = Math.abs(foe.x - this.x);
-    const toward = foe.x > this.x ? 'right' : 'left';
-    if (this.cpuThink <= 0) {
-      this.cpuThink = 8 + Math.floor(Math.random() * 14);
-      this.cpuPlan = Math.random();
+    const toward = foe.x > this.x ? "right" : "left";
+    const away = foe.x > this.x ? "left" : "right";
+    if (this.aiTimer <= 0) {
+      this.aiTimer = 10 + Math.floor(Math.random() * 14);
+      this.aiHold = Math.random();
+      vpad.state.left = false; vpad.state.right = false; vpad.state.block = false;
+      if (!this.alive) return;
+      if (foe.attacking && foe.stateT < 8 && Math.random() < 0.45) {
+        vpad.state.block = true; // read the incoming attack
+        return;
+      }
+      if (this.meter >= 50 && dist > 260 && Math.random() < 0.5) {
+        vpad.state.special = true;
+        return;
+      }
+      if (dist > 120) {
+        vpad.state[toward] = true; // close the gap
+        if (Math.random() < 0.08) vpad.state.jump = true;
+      } else if (dist > 70) {
+        vpad.state[toward] = true;
+        if (Math.random() < 0.35) vpad.state.punch = true;
+        else if (Math.random() < 0.2) vpad.state.kick = true;
+      } else {
+        if (Math.random() < 0.4) vpad.state.punch = true;
+        else if (Math.random() < 0.3) vpad.state.kick = true;
+        else if (Math.random() < 0.15) vpad.state[away] = true; // reset spacing
+        else vpad.state.block = true;
+      }
     }
-    const plan = this.cpuPlan || 0;
-    if (foe.state === 'attack' && dist < 200 && plan < 0.35) { ctrl.block = true; return ctrl; }
-    if (dist > 120) { ctrl[toward] = true; if (plan > 0.9) ctrl.jump = true; }
-    else if (dist > 80) { if (plan < 0.5) ctrl.kick = true; else ctrl[toward] = true; }
-    else { if (plan < 0.55) ctrl.punch = true; else if (plan < 0.8) ctrl.kick = true; }
-    if (this.meter >= 50 && dist > 200 && plan > 0.6) ctrl.special = true;
-    return ctrl;
-  }
-}
-
-// A fireball / water wave travelling across the arena.
-class Projectile {
-  constructor(owner) {
-    this.owner = owner;
-    this.x = owner.x + owner.facing * 55;
-    this.y = EC.GROUND_Y - 105;
-    this.vx = owner.facing * 9;
-    this.color = owner.def.specialColor;
-    this.dead = false;
-    this.r = 16;
-    this.trail = [];
   }
 
-  update(foe) {
-    this.trail.push({ x: this.x, y: this.y });
-    if (this.trail.length > 8) this.trail.shift();
-    this.x += this.vx;
-    if (this.x < 30 || this.x > EC.VIEW_W - 30) { this.dead = true; return; }
-    const dx = Math.abs(foe.x - this.x);
-    const dy = Math.abs((EC.GROUND_Y - 100) - this.y);
-    if (dx < 55 && dy < 130 && foe.state !== 'ko') {
-      const blocked = foe.blocking && ((foe.facing === 1 && this.vx < 0) || (foe.facing === -1 && this.vx > 0));
-      foe.takeHit(MOVES.special, this.owner, blocked);
-      Game.onProjectileHit(this, foe, blocked);
-      this.dead = true;
+  // --- Pose: joint angles the renderer draws. All angles in radians. ---
+  // Convention: 0 = limb hanging straight down, positive = swinging forward
+  // (toward the facing direction). torsoLean positive = leaning forward.
+  pose(time) {
+    const s = this.scale;
+    const H = this.height;
+    const p = {
+      bob: 0, lean: 0.06, crouch: 0, headTilt: 0,
+      armF: { shoulder: 0.5, elbow: 1.5, extend: 0 },
+      armB: { shoulder: -0.3, elbow: 1.7, extend: 0 },
+      legF: { hip: 0.12, knee: 0.25 },
+      legB: { hip: -0.14, knee: 0.3 },
+      fall: this.koFall, squashX: 1, squashY: 1, guard: 0, aura: 0,
+    };
+    const breathe = Math.sin(time * 0.09) * 0.03;
+    p.bob = breathe * 14 * s;
+
+    if (this.squashT > 0) {
+      const k = this.squashT / 7;
+      p.squashX = 1 + 0.18 * k;
+      p.squashY = 1 - 0.16 * k;
     }
+
+    switch (this.state) {
+      case "idle": {
+        p.lean = 0.06 + breathe;
+        p.armF = { shoulder: 0.55, elbow: 1.55, extend: 0 };
+        p.armB = { shoulder: -0.25, elbow: 1.75, extend: 0 };
+        p.legF = { hip: 0.1, knee: 0.22 };
+        p.legB = { hip: -0.12, knee: 0.28 };
+        break;
+      }
+      case "walk": {
+        const w = Math.sin(this.walkPhase);
+        const w2 = Math.sin(this.walkPhase + Math.PI);
+        p.lean = 0.12;
+        p.legF = { hip: 0.5 * w, knee: Math.max(0.08, 0.55 * Math.max(0, -w)) + 0.15 };
+        p.legB = { hip: 0.5 * w2, knee: Math.max(0.08, 0.55 * Math.max(0, -w2)) + 0.15 };
+        p.armF = { shoulder: 0.5 - 0.3 * w, elbow: 1.5, extend: 0 };
+        p.armB = { shoulder: -0.25 + 0.3 * w, elbow: 1.7, extend: 0 };
+        p.bob = Math.abs(Math.sin(this.walkPhase)) * -4 * s;
+        break;
+      }
+      case "jump": {
+        p.lean = 0.12;
+        p.legF = { hip: 0.85, knee: 1.5 };
+        p.legB = { hip: -0.35, knee: 1.9 };
+        p.armF = { shoulder: 1.9, elbow: 0.7, extend: 0 };
+        p.armB = { shoulder: -1.2, elbow: 0.9, extend: 0 };
+        break;
+      }
+      case "block": {
+        p.lean = -0.04; p.crouch = 0.16; p.guard = 1;
+        p.armF = { shoulder: 1.15, elbow: 1.95, extend: 0 };
+        p.armB = { shoulder: 0.85, elbow: 2.1, extend: 0 };
+        p.legF = { hip: 0.35, knee: 0.6 };
+        p.legB = { hip: -0.3, knee: 0.7 };
+        break;
+      }
+      case "punch":
+      case "kick":
+      case "special": {
+        const m = MOVES[this.move];
+        const t = this.stateT;
+        if (this.move === "punch") {
+          if (t < m.startup) {
+            // Anticipation: pull the fist back, coil the torso.
+            const k = easeInCubic(t / m.startup);
+            p.lean = 0.06 - 0.22 * k;
+            p.armF = { shoulder: 0.5 - 0.9 * k, elbow: 2.2, extend: 0 };
+            p.armB = { shoulder: -0.3, elbow: 1.7, extend: 0 };
+          } else if (t < m.startup + m.active) {
+            // Strike: snap the arm straight out with overshoot.
+            const k = easeOutBack((t - m.startup + 1) / m.active);
+            p.lean = 0.3;
+            p.armF = { shoulder: 1.45, elbow: 0.08, extend: clamp(k, 0, 1) };
+            p.armB = { shoulder: -0.9, elbow: 1.9, extend: 0 };
+            p.legF = { hip: 0.45, knee: 0.35 };
+            p.legB = { hip: -0.45, knee: 0.4 };
+          } else {
+            // Recovery: arm drifts back, torso settles.
+            const k = easeOutCubic((t - m.startup - m.active) / m.recover);
+            p.lean = lerp(0.3, 0.06, k);
+            p.armF = { shoulder: lerp(1.45, 0.5, k), elbow: lerp(0.08, 1.55, k), extend: 0 };
+            p.armB = { shoulder: lerp(-0.9, -0.3, k), elbow: 1.9, extend: 0 };
+          }
+        } else if (this.move === "kick") {
+          if (t < m.startup) {
+            const k = easeInCubic(t / m.startup);
+            p.lean = 0.06 - 0.3 * k;
+            p.crouch = 0.12 * k;
+            p.legF = { hip: 0.1 - 0.5 * k, knee: 0.25 + 1.3 * k }; // chamber the knee
+            p.armF = { shoulder: 0.5 + 0.5 * k, elbow: 1.4, extend: 0 };
+            p.armB = { shoulder: -0.3 - 0.8 * k, elbow: 1.6, extend: 0 };
+          } else if (t < m.startup + m.active) {
+            const k = easeOutCubic((t - m.startup + 1) / m.active);
+            p.lean = -0.22; // lean back as the leg snaps out
+            p.legF = { hip: lerp(-0.4, 1.35, k), knee: lerp(1.55, 0.12, k) };
+            p.legB = { hip: -0.5, knee: 0.25 };
+            p.armF = { shoulder: 1.6, elbow: 0.5, extend: 0 };
+            p.armB = { shoulder: -1.4, elbow: 0.6, extend: 0 };
+          } else {
+            const k = easeOutCubic((t - m.startup - m.active) / m.recover);
+            p.lean = lerp(-0.22, 0.06, k);
+            p.legF = { hip: lerp(1.35, 0.1, k), knee: lerp(0.12, 0.25, k) };
+            p.armF = { shoulder: lerp(1.6, 0.5, k), elbow: lerp(0.5, 1.55, k), extend: 0 };
+            p.armB = { shoulder: lerp(-1.4, -0.3, k), elbow: lerp(0.6, 1.7, k), extend: 0 };
+          }
+        } else {
+          // special: both palms thrust forward, energy gathers, then release
+          if (t < m.startup) {
+            const k = easeInCubic(t / m.startup);
+            p.lean = 0.06 - 0.25 * k;
+            p.aura = k;
+            p.armF = { shoulder: 0.4 - 0.9 * k, elbow: 2.3, extend: 0 };
+            p.armB = { shoulder: -0.3 - 0.9 * k, elbow: 2.3, extend: 0 };
+          } else {
+            const k = easeOutCubic(Math.min(1, (t - m.startup) / 6));
+            p.lean = lerp(-0.2, 0.44, k);
+            p.aura = 1 - k * 0.6;
+            p.armF = { shoulder: 1.55, elbow: 0.1, extend: k };
+            p.armB = { shoulder: 1.45, elbow: 0.12, extend: k };
+          }
+        }
+        break;
+      }
+      case "hit": {
+        const k = clamp(this.stateT / 6, 0, 1);
+        const rec = clamp((this.stateT - 6) / 8, 0, 1);
+        p.lean = lerp(0.06, -0.5, easeOutCubic(k)) * (1 - rec) + 0.06 * rec;
+        p.headTilt = -0.45 * (1 - rec);
+        p.armF = { shoulder: 1.3 * (1 - rec) + 0.5 * rec, elbow: 0.9, extend: 0 };
+        p.armB = { shoulder: -1.1 * (1 - rec) - 0.3 * rec, elbow: 0.8, extend: 0 };
+        p.legF = { hip: 0.35, knee: 0.5 };
+        p.legB = { hip: -0.4, knee: 0.6 };
+        break;
+      }
+      case "ko": {
+        // Lying flat: renderer rotates the whole body onto the floor.
+        p.fall = this.koFall;
+        p.lean = 0;
+        p.armF = { shoulder: 1.2, elbow: 0.4, extend: 0 };
+        p.armB = { shoulder: -0.8, elbow: 0.5, extend: 0 };
+        p.legF = { hip: 0.25, knee: 0.35 };
+        p.legB = { hip: -0.15, knee: 0.5 };
+        break;
+      }
+      case "win": {
+        const b = Math.sin(this.winBounce);
+        p.bob = -Math.abs(b) * 10 * s;
+        p.lean = 0.02;
+        p.armF = { shoulder: 2.6, elbow: 0.25, extend: 0 }; // fist in the air
+        p.armB = { shoulder: -0.4, elbow: 1.6, extend: 0 };
+        p.legF = { hip: 0.12, knee: 0.25 };
+        p.legB = { hip: -0.14, knee: 0.3 };
+        break;
+      }
+      default: break;
+    }
+    return p;
   }
 }
