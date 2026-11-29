@@ -87,7 +87,7 @@ function portrait(ctx, img, cx, cy, r, accent) {
   ctx.stroke();
 }
 
-function tensionBar(ctx, x, y, w, h, frac, flip, ready) {
+function tensionBar(ctx, x, y, w, h, frac, flip, ready, time) {
   ctx.save();
   ctx.fillStyle = 'rgba(8,8,16,0.75)';
   roundRect(ctx, x, y, w, h, 6);
@@ -101,8 +101,17 @@ function tensionBar(ctx, x, y, w, h, frac, flip, ready) {
   const fw = w * Math.max(0, Math.min(1, frac));
   if (!flip) ctx.fillRect(x, y, fw, h);
   else ctx.fillRect(x + w - fw, y, fw, h);
+  // A full meter throbs gold so the player sees the special is ready.
+  if (ready) {
+    const pulse = 0.5 + 0.5 * Math.sin(time / 130);
+    ctx.fillStyle = 'rgba(255,225,77,' + (0.12 + 0.22 * pulse).toFixed(3) + ')';
+    if (!flip) ctx.fillRect(x, y, fw, h);
+    else ctx.fillRect(x + w - fw, y, fw, h);
+  }
   ctx.restore();
-  ctx.strokeStyle = ready ? '#ffe14d' : 'rgba(255,255,255,0.45)';
+  // Blinking gold frame while the special is ready.
+  const pulse = ready ? 0.5 + 0.5 * Math.sin(time / 130) : 0;
+  ctx.strokeStyle = ready ? 'rgba(255,225,77,' + (0.55 + 0.45 * pulse).toFixed(3) + ')' : 'rgba(255,255,255,0.45)';
   ctx.lineWidth = ready ? 2.5 : 1.5;
   roundRect(ctx, x, y, w, h, 6);
   ctx.stroke();
@@ -115,23 +124,34 @@ function tensionBar(ctx, x, y, w, h, frac, flip, ready) {
 
 function bigBanner(ctx, text, sub, kind, t) {
   const cx = VIEW_W / 2;
-  const pop = kind === 'ko' ? 1 + 0.25 * Math.max(0, Math.sin(Math.min(1, (130 - t) / 12) * Math.PI)) : 1;
+  const pop = kind === 'ko' ? 1 + 0.25 * Math.max(0, Math.sin(Math.min(1, (130 - t) / 12) * Math.PI))
+    : kind === 'fight' ? 1 + 0.3 * Math.max(0, Math.sin(Math.min(1, (40 - t) / 8) * Math.PI))
+    : 1;
+  const fontSize = kind === 'fight' ? 120 : kind === 'round' ? 100 : 96;
   ctx.save();
   ctx.translate(cx, kind === 'ko' ? 250 : 205);
   ctx.rotate(-0.045);
   ctx.scale(pop, pop);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = 'italic 900 96px Arial, sans-serif';
+  ctx.font = 'italic 900 ' + fontSize + 'px Arial, sans-serif';
   const grad = ctx.createLinearGradient(-360, 0, 360, 0);
   if (kind === 'ko') {
     grad.addColorStop(0, '#ff2e4d');
     grad.addColorStop(0.5, '#ffd23e');
     grad.addColorStop(1, '#ff2e4d');
+  } else if (kind === 'fight') {
+    grad.addColorStop(0, '#ff2e4d');
+    grad.addColorStop(0.5, '#ffd23e');
+    grad.addColorStop(1, '#ff7a1a');
   } else if (kind === 'win') {
     grad.addColorStop(0, '#ffe14d');
     grad.addColorStop(0.5, '#ffffff');
     grad.addColorStop(1, '#ffe14d');
+  } else if (kind === 'round') {
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.5, '#ffd23e');
+    grad.addColorStop(1, '#ffffff');
   } else {
     grad.addColorStop(0, '#ffffff');
     grad.addColorStop(1, '#ffd23e');
@@ -172,6 +192,32 @@ function drawSlash(ctx, x, y, color, angle, size) {
   ctx.quadraticCurveTo(0, -size * 0.1, -size, size * 0.1);
   ctx.closePath();
   ctx.fill();
+  // White-hot core line down the middle of the arc.
+  ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.moveTo(-size * 0.85, -size * 0.16);
+  ctx.quadraticCurveTo(0, -size * 0.42, size * 0.85, -size * 0.08);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawStar(ctx, x, y, r, color) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(0, -r);
+  ctx.quadraticCurveTo(0, 0, r, 0);
+  ctx.quadraticCurveTo(0, 0, 0, r);
+  ctx.quadraticCurveTo(0, 0, -r, 0);
+  ctx.quadraticCurveTo(0, 0, 0, -r);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.28, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 }
 
@@ -200,7 +246,7 @@ export function createRenderer(sprites, stageImg) {
   const [kiraSprites, nokoSprites] = sprites;
   const ghost = [1, 1]; // ghost health fractions, drain towards live
 
-  function drawStage(ctx) {
+  function drawStage(ctx, time) {
     ctx.drawImage(stageImg, 0, 0, VIEW_W, VIEW_H);
     // Warm sunset wash + vignette so the fighters read against the photo.
     const wash = ctx.createLinearGradient(0, 0, 0, VIEW_H);
@@ -216,30 +262,65 @@ export function createRenderer(sprites, stageImg) {
     vg.addColorStop(1, 'rgba(0,0,0,0.42)');
     ctx.fillStyle = vg;
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    // Floating embers drift up through the cathedral, GG-style. Positions
+    // are a pure function of time, so screenshots stay deterministic.
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 26; i++) {
+      const seed = i * 137.5;
+      const speed = 0.22 + (i % 3) * 0.12;
+      const x = (seed * 7.3 + time * 0.02 * (1 + (i % 2))) % VIEW_W;
+      const y = VIEW_H - ((time * speed + seed * 3.1) % (VIEW_H + 40)) + 20;
+      const tw = 0.5 + 0.5 * Math.sin(time / 300 + i);
+      const r = 1.5 + (i % 3);
+      ctx.globalAlpha = 0.22 + 0.45 * tw;
+      ctx.fillStyle = i % 3 === 0 ? '#ffd23e' : '#ff7a1a';
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   function drawFighter(ctx, match, i, time) {
     const f = match.fighters[i];
     const sprite = i === 0 ? kiraSprites : nokoSprites;
-    // Soft contact shadow.
+    // A warm pool of light on the floor under the fighter: dark boots
+    // (Kira's are near-black) read against the floor instead of sinking
+    // into it, and the feet get a visible base to stand on.
     ctx.save();
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.translate(f.x, GROUND_Y + 4);
+    ctx.scale(1, 0.14);
+    const pool = ctx.createRadialGradient(0, 0, 4, 0, 0, 150);
+    pool.addColorStop(0, 'rgba(255,190,100,0.28)');
+    pool.addColorStop(1, 'rgba(255,190,100,0)');
+    ctx.fillStyle = pool;
     ctx.beginPath();
-    ctx.ellipse(f.x, GROUND_Y + 8, 95 - Math.min(50, f.lift * 0.35), 12, 0, 0, Math.PI * 2);
+    ctx.arc(0, 0, 150, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    // Thin contact shadow hugging the feet (was a wide dark ellipse that
+    // swallowed the boots). It shrinks as the fighter rises.
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.30)';
+    ctx.beginPath();
+    ctx.ellipse(f.x, GROUND_Y + 3, 78 - Math.min(40, f.lift * 0.3), 7, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
     const pose = poseFor(f);
-    // Idle bob: a slow 2px breathing so the still poses feel alive.
-    const bob = (f.state === 'idle' || f.state === 'block') ? Math.sin(time / 300 + i * 2) * 2.5 : 0;
+    // Idle bob: a slow 1px breathing so the still poses feel alive. Kept
+    // tiny on purpose — a bigger bob lifts the feet off the floor line
+    // and reads as floating or sinking.
+    const bob = (f.state === 'idle' || f.state === 'block') ? Math.sin(time / 300 + i * 2) * 1.2 : 0;
     const alpha = f.state === 'hit' && Math.floor(time / 70) % 2 === 0 ? 0.75 : 1;
-    // The KO pose lies flat and is very wide: draw it smaller so the
-    // winner stays visible beside the fallen fighter.
-    const scale = f.state === 'ko' ? 0.68 : 1;
-    if (f.lift > 0) drawPoseLifted(ctx, sprite, pose, f.x, GROUND_Y + bob, f.lift, f.facingRight, scale, alpha);
-    else drawPose(ctx, sprite, pose, f.x, GROUND_Y + bob, f.facingRight, scale, alpha);
+    // Every pose draws at the fighter's uniform scale now, so the KO pose
+    // needs no special shrink: a lying body is short and wide at the same
+    // scale as standing, which is correct.
+    if (f.lift > 0) drawPoseLifted(ctx, sprite, pose, f.x, GROUND_Y + bob, f.lift, f.facingRight, 1, alpha);
+    else drawPose(ctx, sprite, pose, f.x, GROUND_Y + bob, f.facingRight, 1, alpha);
   }
 
-  function drawHud(ctx, match) {
+  function drawHud(ctx, match, time) {
     const [a, b] = match.fighters;
     // Ghost bars drain toward the live value.
     ghost[0] += (a.hp / MAX_HP - ghost[0]) * 0.03;
@@ -314,8 +395,8 @@ export function createRenderer(sprites, stageImg) {
     ctx.fillText('ROUND ' + match.round, VIEW_W / 2, 122);
 
     // Tension meters along the bottom, GG-style.
-    tensionBar(ctx, 40, VIEW_H - 44, 330, 20, a.meter / MAX_METER, false, a.meter >= 50);
-    tensionBar(ctx, VIEW_W - 370, VIEW_H - 44, 330, 20, b.meter / MAX_METER, true, b.meter >= 50);
+    tensionBar(ctx, 40, VIEW_H - 44, 330, 20, a.meter / MAX_METER, false, a.meter >= 50, time);
+    tensionBar(ctx, VIEW_W - 370, VIEW_H - 44, 330, 20, b.meter / MAX_METER, true, b.meter >= 50, time);
     ctx.fillStyle = 'rgba(255,255,255,0.6)';
     ctx.font = '700 12px Arial, sans-serif';
     ctx.textAlign = 'left';
@@ -331,7 +412,26 @@ export function createRenderer(sprites, stageImg) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, Math.min(1, lifeFrac * 1.4));
       if (pt.kind === 'slash') {
-        drawSlash(ctx, pt.x, pt.y, pt.color, -0.6 + (1 - lifeFrac) * 1.2, 44 + lifeFrac * 18);
+        // Big dramatic arc across the chest, never the face.
+        drawSlash(ctx, pt.x, pt.y, pt.color, -0.6 + (1 - lifeFrac) * 1.2, 60 + lifeFrac * 20);
+      } else if (pt.kind === 'star') {
+        drawStar(ctx, pt.x, pt.y, pt.size * (0.5 + lifeFrac * 0.5), pt.color);
+      } else if (pt.kind === 'dust') {
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.size * (1.6 - lifeFrac * 0.6), 0, Math.PI * 2);
+        ctx.fill();
+      } else if (pt.kind === 'speed') {
+        ctx.globalCompositeOperation = 'lighter';
+        const grad = ctx.createLinearGradient(pt.x, 0, pt.x + pt.size * (pt.vx > 0 ? -1 : 1), 0);
+        grad.addColorStop(0, 'rgba(255,255,255,0.9)');
+        grad.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(pt.x, pt.y);
+        ctx.lineTo(pt.x + pt.size * (pt.vx > 0 ? -1 : 1), pt.y);
+        ctx.stroke();
       } else if (pt.kind === 'guard') {
         ctx.strokeStyle = pt.color;
         ctx.lineWidth = 3;
@@ -362,24 +462,53 @@ export function createRenderer(sprites, stageImg) {
     }
   }
 
+  // White impact flash: a hot radial burst at the hit point plus a faint
+  // full-screen blink for 1-2 frames, GG-style.
+  function drawFlash(ctx, match) {
+    if (!match.flash || match.flash <= 0) return;
+    const a = match.flash;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const grad = ctx.createRadialGradient(match.flashX, match.flashY, 4, match.flashX, match.flashY, 120);
+    grad.addColorStop(0, 'rgba(255,255,255,' + (0.55 * a).toFixed(3) + ')');
+    grad.addColorStop(0.5, 'rgba(255,255,255,' + (0.20 * a).toFixed(3) + ')');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(match.flashX, match.flashY, 120, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,255,255,' + (0.09 * a).toFixed(3) + ')';
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.restore();
+  }
+
   function drawBanner(ctx, match) {
     const bn = match.banner;
     if (!bn || bn.t <= 0) return;
     if (bn.kind === 'counter') {
+      // Bigger, red-to-gold, and shaking while it is fresh.
+      const shx = bn.t > 12 ? (Math.random() - 0.5) * 8 : 0;
+      const shy = bn.t > 12 ? (Math.random() - 0.5) * 5 : 0;
       ctx.save();
-      ctx.translate(VIEW_W / 2, 172);
+      ctx.translate(VIEW_W / 2 + shx, 168 + shy);
       ctx.rotate(-0.05);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = 'italic 900 54px Arial, sans-serif';
-      ctx.lineWidth = 10;
+      ctx.font = 'italic 900 84px Arial, sans-serif';
+      ctx.lineWidth = 12;
       ctx.strokeStyle = '#12060a';
       ctx.strokeText(bn.text, 0, 0);
-      const grad = ctx.createLinearGradient(-160, 0, 160, 0);
-      grad.addColorStop(0, '#ffd23e');
-      grad.addColorStop(1, '#ff5a2a');
+      const grad = ctx.createLinearGradient(-220, 0, 220, 0);
+      grad.addColorStop(0, '#ff2e4d');
+      grad.addColorStop(0.55, '#ffd23e');
+      grad.addColorStop(1, '#ff7a1a');
       ctx.fillStyle = grad;
       ctx.fillText(bn.text, 0, 0);
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+      ctx.strokeText(bn.text, 0, 0);
       ctx.restore();
       return;
     }
@@ -433,22 +562,33 @@ export function createRenderer(sprites, stageImg) {
 
   function render(ctx, match, mode, time) {
     ctx.save();
+    // Camera: zoom-in on heavy hits + shake apply to the WORLD only (the
+    // HUD and banners stay put on screen, GG-style). Zooming in never
+    // reveals empty edges, so no stage overscan is needed.
+    if (match.zoomT > 0) {
+      const k = match.zoomT / match.zoomMax;
+      const zs = 1 + 0.13 * k;
+      ctx.translate(match.zoomX, match.zoomY);
+      ctx.scale(zs, zs);
+      ctx.translate(-match.zoomX, -match.zoomY);
+    }
     if (match.shake > 0.4) {
       ctx.translate((Math.random() - 0.5) * match.shake, (Math.random() - 0.5) * match.shake);
     }
-    drawStage(ctx);
+    drawStage(ctx, time);
+    drawFighter(ctx, match, 0, time);
+    drawFighter(ctx, match, 1, time);
     if (mode === 'title') {
-      drawFighter(ctx, match, 0, time);
-      drawFighter(ctx, match, 1, time);
       drawTitle(ctx, time);
     } else {
-      drawFighter(ctx, match, 0, time);
-      drawFighter(ctx, match, 1, time);
       drawEffects(ctx, match, time);
-      drawHud(ctx, match);
-      drawBanner(ctx, match);
+      drawFlash(ctx, match);
     }
     ctx.restore();
+    if (mode !== 'title') {
+      drawHud(ctx, match, time);
+      drawBanner(ctx, match);
+    }
   }
 
   return { render, drawTitle };
