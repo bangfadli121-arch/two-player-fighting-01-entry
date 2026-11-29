@@ -2,16 +2,34 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ember Clash — Two-Player Fighting</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  html, body { margin: 0; padding: 0; height: 100%; background: #12081f; overflow: hidden; }
-  body { display: flex; align-items: center; justify-content: center; }
-  canvas { display: block; background: #1d1b4b; image-rendering: auto; box-shadow: 0 0 60px rgba(0,0,0,0.6); }
+  html, body { margin: 0; padding: 0; background: #0b0616; height: 100%; overflow: hidden; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center;
+         font-family: "Trebuchet MS", Verdana, sans-serif; }
+  #wrap { position: relative; width: min(1280px, 100vw); }
+  canvas { display: block; width: 100%; height: auto; background: #160a2e;
+           box-shadow: 0 0 60px rgba(255, 90, 20, 0.25), 0 0 0 1px #3a1c5e; }
+  #help { color: #cbb8e8; font-size: 13px; text-align: center; padding: 8px 10px 0; line-height: 1.5; }
+  #help b { color: #ffd166; }
+  #help .p2 { color: #7fe3f2; }
 </style>
 </head>
 <body>
-<canvas id="game"></canvas>
-<script type="module" src="./src/boot.js"></script>
+<div id="wrap"><canvas id="game" width="1280" height="720"></canvas></div>
+<div id="help">
+  <b>P1 — Kira:</b> A/D move &nbsp; W jump &nbsp; S block &nbsp; F punch &nbsp; G kick &nbsp; H Foxfire special &nbsp;&nbsp;|&nbsp;&nbsp;
+  <span class="p2"><b>P2 — Noko:</b> &larr;/&rarr; move &nbsp; &uarr; jump &nbsp; &darr; block &nbsp; K punch &nbsp; L kick &nbsp; ; Tide Surge special</span>
+  &nbsp;&nbsp;|&nbsp;&nbsp; ENTER start / rematch &nbsp;·&nbsp; best of 3 &nbsp;·&nbsp; 60 seconds a round
+</div>
+<script src="src/settings.js"></script>
+<script src="src/input.js"></script>
+<script src="src/audio.js"></script>
+<script src="src/fighter.js"></script>
+<script src="src/stage.js"></script>
+<script src="src/render.js"></script>
+<script src="src/game.js"></script>
+<script src="src/main.js"></script>
 </body>
 </html>
