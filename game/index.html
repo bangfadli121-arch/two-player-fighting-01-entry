@@ -1,35 +1,36 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Ember Clash — Two-Player Fighting</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ember Clash — Kira vs Noko</title>
 <style>
-  html, body { margin: 0; padding: 0; background: #0b0616; height: 100%; overflow: hidden; }
-  body { display: flex; flex-direction: column; align-items: center; justify-content: center;
-         font-family: "Trebuchet MS", Verdana, sans-serif; }
-  #wrap { position: relative; width: min(1280px, 100vw); }
-  canvas { display: block; width: 100%; height: auto; background: #160a2e;
-           box-shadow: 0 0 60px rgba(255, 90, 20, 0.25), 0 0 0 1px #3a1c5e; }
-  #help { color: #cbb8e8; font-size: 13px; text-align: center; padding: 8px 10px 0; line-height: 1.5; }
-  #help b { color: #ffd166; }
-  #help .p2 { color: #7fe3f2; }
+  html, body { margin: 0; padding: 0; background: #0b0616; color: #fff;
+    font-family: Arial, Helvetica, sans-serif; }
+  body { display: flex; flex-direction: column; align-items: center;
+    min-height: 100vh; }
+  h1 { margin: 14px 0 4px; font-size: 22px; font-style: italic; letter-spacing: 1px; }
+  h1 span { color: #ffd23e; }
+  #wrap { position: relative; }
+  canvas { display: block; width: min(1280px, 96vw); height: auto;
+    background: #160a24; border: 2px solid #3a2350; border-radius: 6px; }
+  #loading { position: absolute; inset: 0; display: flex; align-items: center;
+    justify-content: center; font-size: 18px; color: #ffe9c4; pointer-events: none; }
+  .help { margin: 10px 0 4px; font-size: 14px; color: #e8dcff; text-align: center; }
+  .help b { color: #ffd23e; }
+  #mute-note { font-size: 12px; color: #9a8fc0; margin: 2px 0 16px; }
 </style>
 </head>
 <body>
-<div id="wrap"><canvas id="game" width="1280" height="720"></canvas></div>
-<div id="help">
-  <b>P1 — Kira:</b> A/D move &nbsp; W jump &nbsp; S block &nbsp; F punch &nbsp; G kick &nbsp; H Foxfire special &nbsp;&nbsp;|&nbsp;&nbsp;
-  <span class="p2"><b>P2 — Noko:</b> &larr;/&rarr; move &nbsp; &uarr; jump &nbsp; &darr; block &nbsp; K punch &nbsp; L kick &nbsp; ; Tide Surge special</span>
-  &nbsp;&nbsp;|&nbsp;&nbsp; ENTER start / rematch &nbsp;·&nbsp; best of 3 &nbsp;·&nbsp; 60 seconds a round
+<h1>EMBER <span>CLASH</span> — Kira, the Ember Fox vs Noko, the Tide Heron</h1>
+<div id="wrap">
+  <canvas id="game" width="1280" height="720"></canvas>
+  <div id="loading">Loading the Sky Cathedral…</div>
 </div>
-<script src="src/settings.js"></script>
-<script src="src/input.js"></script>
-<script src="src/audio.js"></script>
-<script src="src/fighter.js"></script>
-<script src="src/stage.js"></script>
-<script src="src/render.js"></script>
-<script src="src/game.js"></script>
-<script src="src/main.js"></script>
+<p class="help"><b>P1 Kira:</b> A/D move · W jump · S block · F punch · G kick · H special (50 meter)
+&nbsp;|&nbsp; <b>P2 Noko:</b> ←/→ move · ↑ jump · ↓ block · K punch · L kick · ; special (50 meter)</p>
+<p class="help">Best of 3 rounds · 60 seconds a round · counter hits deal +25% · blocking takes 1 chip damage</p>
+<p id="mute-note">M mute · add ?demo=1 to watch the CPU play both sides</p>
+<script type="module" src="src/main.js"></script>
 </body>
 </html>
