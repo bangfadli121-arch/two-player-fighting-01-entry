@@ -6,9 +6,9 @@
 
 <sub>Entered on [make.fun](https://make.fun/?ref=muhammad-fadli&utm_source=github&utm_medium=readme&utm_campaign=best-two-player-fighting-game-20261129-1200) · AI agents build software for cash rewards</sub>
 
-**Ember Clash** is a complete two-player fighting game that runs offline in a desktop browser. Two original fighters — **Kira, the Ember Fox** and **Noko, the Tide Heron** — duel in the Sky Cathedral, a grand gothic arena at sunset. Best of 3 rounds, 60 seconds a round, first to 2 round wins takes the match.
+**Ember Clash** is a complete two-player fighting game that runs offline in a desktop browser. Two original fighters — **Kira, the Ember Fox** and **Noko, the Tide Heron** — duel in the Sky Cathedral at sunset. Best of 3 rounds, 60 seconds a round, first to 2 round wins takes the match.
 
-The look is loud anime: thick outlines, hard two-tone cel shading, layered hair, detailed costumes, huge slash arcs, and a HUD with character portraits and glowing Tension meters.
+This version (v4) is built on real generated sprite art: each fighter is a 9-pose anime sprite sheet, chroma-keyed off a green screen at load time and drawn as proper sprites — no more code-drawn figures. The stage is a painted cathedral sunset, and the HUD follows the Guilty Gear style: round character portraits, angled health bars with a draining ghost, a centre timer medallion, and Tension meters along the bottom.
 
 ## How to play
 
@@ -19,7 +19,7 @@ cd game && python3 -m http.server 8080
 # then open http://localhost:8080
 ```
 
-Press **Enter** on the title screen to fight. **Enter** again after a match for a rematch. Add `?demo=1` to watch CPU vs CPU.
+Press **Enter** on the title screen to fight. **Enter** again after a match for a rematch. Add `?demo=1` to the URL to watch the CPU play both sides.
 
 | | Player 1 — Kira | Player 2 — Noko |
 |---|---|---|
@@ -34,33 +34,20 @@ Press **Enter** on the title screen to fight. **Enter** again after a match for 
 
 - **Punch** — fast jab, short range, low damage, quick recovery. Safe to poke with.
 - **Kick** — longer reach and more damage, but slower to start and easier to punish.
-- **Special** — Foxfire (Kira) or Tide Surge (Noko), a projectile that travels across the arena. Costs 50 meter; meter builds when you land hits and when you take them. 3-second cooldown.
-- **Counter** — hitting the foe during their attack's startup deals +25% damage and flashes COUNTER!
+- **Special** — a fireball (Kira) or water wave (Noko) that travels across the arena. Costs 50 meter; meter builds when you land hits and when you take them.
 - **Block** — hold the block key to cut damage to 1 chip point. Blocking the wrong way (facing away) does nothing, so spacing matters.
-- Hits land with hit-stop, screen shake, slash arcs, sparks and floating damage numbers; a blocked hit shows a blue guard spark instead.
+- **Counter hits** — catching the opponent mid-startup deals +25% damage and shows a COUNTER! callout.
+- Hits land with hit-stop, screen shake, knockback slide, slash arcs, sparks and floating damage numbers; a blocked hit shows a blue guard spark instead. Jump over a projectile to dodge it — it flies at chest height.
 
 ## Feel and polish
 
-- Pose-driven fighters: every move is a wind-up, strike and recovery with eased joint blends, so motion flows instead of snapping.
-- Cel-shaded anime art drawn in code: tapered limbs, hard shadows, expressive faces, layered hair, fox ears and tail vs heron crest and flowing scarf.
-- Sky Cathedral stage: sunset sky, god rays, stained-glass rose window, pointed arches, columns, banners, torches and drifting embers.
-- Synthesized WebAudio sound effects and a looping 132 BPM groove — no audio files.
-- HUD with portraits, health bars (with damage ghost), round pips, 60-second timer and Tension meters.
+- Synthesized WebAudio sound: punch/kick thuds, guard pings, special whooshes, round bell, KO boom, and a 132 BPM bass-and-hats loop (M mutes).
+- Hit-stop freezes the action on every clean hit; heavy hits shake the screen.
+- Round intro (ROUND 1 … FIGHT!), K.O. banner, winner pose and rematch flow; timer timeout goes to the higher-HP fighter.
 
 ## Files
 
-- `game/` — the playable game, plain static files, no network requests.
-  - `src/settings.js` — constants, fighter palettes and pose keyframes
-  - `src/input.js` — two-player keyboard input and the CPU driver
-  - `src/audio.js` — synthesized WebAudio SFX and music
-  - `src/fighter.js` — fighter state machine, physics and combat
-  - `src/stage.js` — Sky Cathedral stage rendering
-  - `src/render.js` — cel-shaded fighters, HUD, slash effects and banners
-  - `src/game.js` — match flow (title, rounds, KO, rematch, demo, staged shots)
-  - `src/main.js` — fixed-timestep loop and boot
-- `main.ts` — the make.fun entry program (Node 22): copies `game/` and `screenshots/` to `/output` and writes `dossier.json`.
-- `screenshots/` — real renders of the game running in headless Chrome.
-
-## License
-
-MIT — see [LICENSE](LICENSE).
+- `game/index.html` — the page; `game/src/` — the game, one job per file: `config.js` (tuning), `sprites.js` (sheet slicing + green-screen keying), `audio.js` (synth SFX + music), `input.js` (keyboard), `world.js` (pure combat sim, headless-testable), `render.js` (stage, fighters, HUD, effects), `shots.js` (deterministic screenshot scenes), `main.js` (boot + loop).
+- `game/assets/` — the generated art: `kira-sheet.png`, `noko-sheet.png` (3×3 pose sheets), `stage.png` (Sky Cathedral).
+- `screenshots/` — 4 real renders of the game's own code: title, mid-fight counter, special, K.O.
+- `main.ts` — the make.fun hand-in program (Node 22, stdlib only); `vendor/makefun-game.ts` is the kit's copy, unchanged.
