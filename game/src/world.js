@@ -55,6 +55,13 @@ export function createMatch(seed = 1) {
     events: [],
     hitstop: 0,
     shake: 0,
+    flash: 0, // white impact flash, 1 on a hit, decays in ~2 frames
+    flashX: 640,
+    flashY: 400,
+    zoomT: 0, // camera zoom-in on heavy hits / KO, frames left
+    zoomMax: 14,
+    zoomX: 640,
+    zoomY: 400,
     banner: { text: 'ROUND 1', sub: '', t: 0, kind: 'round' },
     winner: -1,
     roundWinner: -1,
@@ -65,7 +72,7 @@ export function createMatch(seed = 1) {
 
 function other(match, i) { return match.fighters[1 - i]; }
 
-function addParticles(match, x, y, kind, color, n, speed) {
+function addParticles(match, x, y, kind, color, n, speed, grav = 0.12) {
   for (let i = 0; i < n; i++) {
     const a = match.rng() * Math.PI * 2;
     const s = speed * (0.4 + match.rng() * 0.8);
@@ -75,8 +82,58 @@ function addParticles(match, x, y, kind, color, n, speed) {
       vy: Math.sin(a) * s - 1.5,
       life: 14 + Math.floor(match.rng() * 14),
       maxLife: 28,
-      kind, color,
+      kind, color, grav,
       size: 2 + match.rng() * 4,
+    });
+  }
+}
+
+// Star-shaped impact sparks, GG-style: bright 4-point stars bursting
+// from the hit point in the attacker's colour.
+function addStars(match, x, y, color, n) {
+  for (let i = 0; i < n; i++) {
+    const a = match.rng() * Math.PI * 2;
+    const s = 2 + match.rng() * 5;
+    match.particles.push({
+      x, y,
+      vx: Math.cos(a) * s,
+      vy: Math.sin(a) * s - 1,
+      life: 14 + Math.floor(match.rng() * 10),
+      maxLife: 24,
+      kind: 'star', color, grav: 0.05,
+      size: 5 + match.rng() * 5,
+    });
+  }
+}
+
+// Dust puffs at the feet on landings, dashes and KOs.
+function addDust(match, x, y, n) {
+  for (let i = 0; i < n; i++) {
+    match.particles.push({
+      x: x + (match.rng() - 0.5) * 60,
+      y: y - match.rng() * 8,
+      vx: (match.rng() - 0.5) * 2.5,
+      vy: -0.4 - match.rng() * 0.8,
+      life: 18 + Math.floor(match.rng() * 12),
+      maxLife: 30,
+      kind: 'dust', color: '#cbb9a0', grav: -0.02,
+      size: 4 + match.rng() * 6,
+    });
+  }
+}
+
+// Horizontal speed streaks trailing a fast attack.
+function addSpeedLines(match, x, y, dir, color, n = 5) {
+  for (let i = 0; i < n; i++) {
+    match.particles.push({
+      x: x - dir * (i * 34 + match.rng() * 24),
+      y: y + (match.rng() - 0.5) * 80,
+      vx: -dir * (10 + match.rng() * 6),
+      vy: 0,
+      life: 9 + Math.floor(match.rng() * 4),
+      maxLife: 13,
+      kind: 'speed', color, grav: 0,
+      size: 30 + match.rng() * 30,
     });
   }
 }
@@ -127,12 +184,31 @@ function applyHit(match, atk, def, moveName, projectile = false) {
     match.events.push({ type: 'counter' });
   }
   const hx = def.x + (atk.x > def.x ? -46 : 46);
-  addParticles(match, hx, GROUND_Y - 175, 'slash', atk.def.accent, 5, 7);
-  addParticles(match, hx, GROUND_Y - 175, 'ember', atk.def.glow, 8, 5);
+  const hy = GROUND_Y - 175;
+  // GG-style impact: white flash + star burst at the hit point, and the
+  // camera punches in on heavy hits (kick / special / counter).
+  match.flash = 1;
+  match.flashX = hx;
+  match.flashY = hy;
+  addStars(match, hx, hy, atk.def.accent, counter ? 10 : 7);
+  if (counter || moveName === 'kick' || projectile) {
+    match.zoomT = 14;
+    match.zoomMax = 14;
+    match.zoomX = hx;
+    match.zoomY = hy;
+  }
+  addParticles(match, hx, hy, 'slash', atk.def.accent, counter ? 8 : 5, 7);
+  addParticles(match, hx, hy, 'ember', atk.def.glow, 8, 5);
   addFloater(match, def.x, GROUND_Y - 280, String(dmg), counter ? '#ffd23e' : '#ffffff', counter ? 40 : 30);
   if (def.hp <= 0) {
     def.state = 'ko';
     def.stateT = 0;
+    // KO: bigger zoom on the fallen fighter + dust where they drop.
+    match.zoomT = 22;
+    match.zoomMax = 22;
+    match.zoomX = def.x;
+    match.zoomY = GROUND_Y - 200;
+    addDust(match, def.x, GROUND_Y, 14);
     match.events.push({ type: 'ko', loser: def.side, winner: atk.side });
   }
   return { blocked: false, counter };
@@ -167,6 +243,8 @@ function updateFighter(match, f, foe, input) {
     f.vy += GRAVITY;
     f.lift -= f.vy;
     if (f.lift <= 0) {
+      // Landing: dust where the feet hit the floor.
+      if (f.state === 'jump' && f.vy > 5) addDust(match, f.x, GROUND_Y, 6);
       f.lift = 0;
       f.vy = 0;
       if (f.state === 'jump') { f.state = 'idle'; f.stateT = 0; }
@@ -222,11 +300,12 @@ function updateFighter(match, f, foe, input) {
     f.blocking = true;
     return;
   }
-  if (input.punch) { startAttack(f, 'punch'); match.events.push({ type: 'swing' }); return; }
-  if (input.kick) { startAttack(f, 'kick'); match.events.push({ type: 'swing' }); return; }
+  if (input.punch) { startAttack(f, 'punch'); addSpeedLines(match, f.x, GROUND_Y - 200, f.facingRight ? 1 : -1, f.def.glow); match.events.push({ type: 'swing' }); return; }
+  if (input.kick) { startAttack(f, 'kick'); addSpeedLines(match, f.x, GROUND_Y - 200, f.facingRight ? 1 : -1, f.def.glow, 7); match.events.push({ type: 'swing' }); return; }
   if (input.special && f.meter >= SPECIAL_COST) {
     f.meter -= SPECIAL_COST;
     startAttack(f, 'special');
+    addSpeedLines(match, f.x, GROUND_Y - 195, f.facingRight ? 1 : -1, f.def.glow, 7);
     return;
   }
   if (input.jump && f.lift === 0) {
@@ -242,6 +321,8 @@ function updateFighter(match, f, foe, input) {
     f.x += dir * WALK_SPEED;
     f.state = 'walk';
     f.meter = Math.min(MAX_METER, f.meter + 0.05);
+    // A little dust kicked up at the back foot while walking.
+    if (f.stateT % 18 === 0) addDust(match, f.x - dir * 30, GROUND_Y, 2);
   } else if (f.state !== 'jump') {
     f.state = 'idle';
   }
@@ -332,7 +413,7 @@ export function updateMatch(match, input0, input1) {
   for (const p of match.particles) {
     p.x += p.vx;
     p.y += p.vy;
-    p.vy += 0.12;
+    p.vy += (p.grav ?? 0.12);
     p.life--;
   }
   match.particles = match.particles.filter((p) => p.life > 0);
@@ -342,6 +423,9 @@ export function updateMatch(match, input0, input1) {
   }
   match.floaters = match.floaters.filter((fl) => fl.life > 0);
   if (match.shake > 0) match.shake *= 0.85;
+  // Impact flash lasts ~2 frames; the camera zoom eases back out.
+  if (match.flash > 0) match.flash = Math.max(0, match.flash - 0.5);
+  if (match.zoomT > 0) match.zoomT--;
 
   if (match.phase === 'intro') {
     if (match.phaseT === 55) {
