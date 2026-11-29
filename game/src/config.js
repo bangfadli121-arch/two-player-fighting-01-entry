@@ -38,9 +38,9 @@ export const FIGHTER_DRAW_H = 335;
 // Moves: startup / active / recovery in frames at 60fps, reach in px,
 // damage in HP, knockback in px per frame while sliding.
 export const MOVES = {
-  punch:   { startup: 6,  active: 4,  recovery: 9,  reach: 105, damage: 5,  knock: 2.5, hitstop: 4, shake: 3 },
-  kick:    { startup: 11, active: 5,  recovery: 16, reach: 150, damage: 8,  knock: 4.5, hitstop: 6, shake: 6 },
-  special: { startup: 15, active: 2,  recovery: 22, reach: 0,   damage: 10, knock: 5,   hitstop: 7, shake: 7 },
+  punch:   { startup: 6,  active: 4,  recovery: 9,  reach: 105, damage: 5,  knock: 2.5, hitstop: 5, shake: 5 },
+  kick:    { startup: 11, active: 5,  recovery: 16, reach: 150, damage: 8,  knock: 4.5, hitstop: 8, shake: 10 },
+  special: { startup: 15, active: 2,  recovery: 22, reach: 0,   damage: 10, knock: 5,   hitstop: 9, shake: 10 },
 };
 
 export const WALK_SPEED = 3.4;
