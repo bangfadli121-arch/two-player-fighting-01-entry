@@ -17,7 +17,7 @@ cd game && python3 -m http.server 8080
 # then open http://localhost:8080
 ```
 
-Press **Enter** on the title screen to fight. **Enter** again after a match for a rematch.
+Press **Enter** on the title screen to fight. **Enter** again after a match for a rematch. Add `?demo=1` to the URL to watch the CPU play both sides.
 
 | | Player 1 — Kira | Player 2 — Noko |
 |---|---|---|
@@ -32,29 +32,30 @@ Press **Enter** on the title screen to fight. **Enter** again after a match for 
 
 - **Punch** — fast jab, short range, low damage, quick recovery. Safe to poke with.
 - **Kick** — longer reach and more damage, but slower to start and easier to punish.
-- **Special** — a fireball (Kira) or water wave (Noko) that travels across the arena. Costs 50 meter; meter builds when you land hits and when you take them. 3-second cooldown.
+- **Special** — a fireball (Kira) or water wave (Noko) that travels across the arena. Costs 50 meter; meter builds when you land hits and when you take them.
 - **Block** — hold the block key to cut damage to 1 chip point. Blocking the wrong way (facing away) does nothing, so spacing matters.
-- Hits land with hit-stop, screen shake, sparks and floating damage numbers; a blocked hit shows a blue guard spark instead.
+- **Counter hits** — catching the opponent mid-startup deals +25% damage and shows a COUNTER! callout.
+- Hits land with hit-stop, screen shake, knockback slide, sparks and floating damage numbers; a blocked hit shows a blue guard spark instead.
 
 ## Feel and polish
 
-- Procedurally drawn fighters with distinct silhouettes (fox ears and headband vs heron crest and beak) and readable idle / walk / attack / hit / KO poses.
-- Parallax sunset stage: glowing sun, two skylines, drifting embers, flickering torches.
+- Fully articulated fighters with real bodies — tapered torso, shoulders, arms with elbows, legs with knees, boots, and a face with eyes, brow and mouth — plus distinct silhouettes (fox ears, headband and tail vs heron crest, beak and scarf). Poses are driven by joint angles with easing: idle breathing, walk cycle, punch wind-up and follow-through, kick chamber, hit recoil, block guard, win celebration and a full KO fall with dizzy stars.
+- Parallax sunset stage: glowing sun, two skylines with lit windows, drifting embers, flickering torches.
 - Synthesized WebAudio sound effects and a looping background groove — no audio files.
 - HUD with health bars (with damage ghost), round pips, 60-second timer and special meters.
 
 ## Files
 
 - `game/` — the playable game, plain static files, no network requests.
-  - `src/config.js` — constants, moves and fighter definitions
-  - `src/input.js` — two-player keyboard input
-  - `src/audio.js` — synthesized WebAudio SFX and music
-  - `src/fighter.js` — fighter physics, moves, projectiles, demo CPU
-  - `src/render.js` — stage, fighters, HUD, particles
-  - `src/game.js` — match flow (title, rounds, KO, rematch)
-  - `src/main.js` — fixed-timestep loop and canvas scaling
+  - `src/settings.js` — constants, move table and fighter definitions
+  - `src/keys.js` — two-player keyboard input and virtual pads
+  - `src/sound.js` — synthesized WebAudio SFX and music
+  - `src/fighter.js` — fighter physics, joint-angle poses, moves, demo AI
+  - `src/match.js` — match flow (title, rounds, KO, rematch), hit detection
+  - `src/draw.js` — stage, fighters, HUD, particles
+  - `src/boot.js` — fixed-timestep loop, canvas scaling, screenshot staging
 - `main.ts` — the make.fun entry program (Node 22): copies `game/` and `screenshots/` to `/output` and writes `dossier.json`.
-- `screenshots/` — real renders of the game running in headless Chrome.
+- `screenshots/` — real renders of the game running in headless Chrome (title, gameplay, special, KO).
 
 ## License
 
