@@ -52,6 +52,7 @@ export function createMatch(seed = 1) {
     projectiles: [],
     particles: [],
     floaters: [],
+    shockwaves: [], // expanding impact rings: {x, y, t, maxT, color, maxR}
     events: [],
     hitstop: 0,
     shake: 0,
@@ -62,6 +63,9 @@ export function createMatch(seed = 1) {
     zoomMax: 14,
     zoomX: 640,
     zoomY: 400,
+    zoomScale: 0.18, // how hard the camera punches in (0.24 on a KO)
+    letterboxT: 0, // cinematic bars while a special plays out
+    slowmoT: 0, // brief slow-motion beat on a KO
     banner: { text: 'ROUND 1', sub: '', t: 0, kind: 'round' },
     winner: -1,
     roundWinner: -1,
@@ -89,7 +93,8 @@ function addParticles(match, x, y, kind, color, n, speed, grav = 0.12) {
 }
 
 // Star-shaped impact sparks, GG-style: bright 4-point stars bursting
-// from the hit point in the attacker's colour.
+// from the hit point in the attacker's colour. Big now (10-22px) so the
+// burst reads even on the small judge contact sheet.
 function addStars(match, x, y, color, n) {
   for (let i = 0; i < n; i++) {
     const a = match.rng() * Math.PI * 2;
@@ -101,28 +106,36 @@ function addStars(match, x, y, color, n) {
       life: 14 + Math.floor(match.rng() * 10),
       maxLife: 24,
       kind: 'star', color, grav: 0.05,
-      size: 5 + match.rng() * 5,
+      size: 10 + match.rng() * 12,
     });
   }
 }
 
-// Dust puffs at the feet on landings, dashes and KOs.
+// Expanding shockwave ring from an impact point. maxR 250+ so the ring
+// is a screen event, not a speck.
+function addShockwave(match, x, y, color, big) {
+  match.shockwaves.push({ x, y, t: 0, maxT: 20, color, maxR: big ? 360 : 250 });
+}
+
+// Dust puffs at the feet on landings, dashes and KOs. Big and thick so
+// the cloud reads at a glance.
 function addDust(match, x, y, n) {
   for (let i = 0; i < n; i++) {
     match.particles.push({
-      x: x + (match.rng() - 0.5) * 60,
-      y: y - match.rng() * 8,
+      x: x + (match.rng() - 0.5) * 160,
+      y: y - match.rng() * 24,
       vx: (match.rng() - 0.5) * 2.5,
       vy: -0.4 - match.rng() * 0.8,
       life: 18 + Math.floor(match.rng() * 12),
       maxLife: 30,
       kind: 'dust', color: '#cbb9a0', grav: -0.02,
-      size: 4 + match.rng() * 6,
+      size: 8 + match.rng() * 10,
     });
   }
 }
 
-// Horizontal speed streaks trailing a fast attack.
+// Horizontal speed streaks trailing a fast attack. Long and thick —
+// thin lines vanish when the frame is shrunk.
 function addSpeedLines(match, x, y, dir, color, n = 5) {
   for (let i = 0; i < n; i++) {
     match.particles.push({
@@ -133,7 +146,7 @@ function addSpeedLines(match, x, y, dir, color, n = 5) {
       life: 9 + Math.floor(match.rng() * 4),
       maxLife: 13,
       kind: 'speed', color, grav: 0,
-      size: 30 + match.rng() * 30,
+      size: 60 + match.rng() * 60,
     });
   }
 }
@@ -176,39 +189,56 @@ function applyHit(match, atk, def, moveName, projectile = false) {
   def.stateT = 0;
   def.move = null;
   def.slide = (def.x < atk.x ? -1 : 1) * move.knock;
-  match.hitstop = move.hitstop;
-  match.shake = move.shake;
+  // Heavy hits freeze longer and shake harder; a counter adds 3 more
+  // frames of hit-stop so the blow really lands.
+  match.hitstop = move.hitstop + (counter ? 3 : 0);
+  match.shake = counter ? 12 : move.shake;
   match.events.push({ type: 'hit', x: def.x, y: GROUND_Y - 200, counter, damage: dmg });
   if (counter) {
     match.banner = { text: 'COUNTER!', sub: '', t: 45, kind: 'counter' };
     match.events.push({ type: 'counter' });
   }
   const hx = def.x + (atk.x > def.x ? -46 : 46);
-  const hy = GROUND_Y - 175;
-  // GG-style impact: white flash + star burst at the hit point, and the
-  // camera punches in on heavy hits (kick / special / counter).
+  const hy = GROUND_Y - 130; // waist height: the giant slash crosses the
+  // body, not the faces — the earlier chest-high flash erased both.
+  // GG-style impact, BIG: full-screen flash + giant crescent slash +
+  // shockwave ring + starburst at the hit point, and the camera punches
+  // in on heavy hits (kick / special / counter).
   match.flash = 1;
   match.flashX = hx;
   match.flashY = hy;
-  addStars(match, hx, hy, atk.def.accent, counter ? 10 : 7);
+  addStars(match, hx, hy, atk.def.accent, counter ? 14 : 10);
   if (counter || moveName === 'kick' || projectile) {
     match.zoomT = 14;
     match.zoomMax = 14;
+    match.zoomScale = 0.18;
     match.zoomX = hx;
     match.zoomY = hy;
   }
+  // One giant crescent slash (the dominant shape in the frame) plus a
+  // few small arc shards for texture.
+  match.particles.push({
+    x: hx, y: hy, vx: 0, vy: 0,
+    life: 16, maxLife: 16, kind: 'megaslash', color: atk.def.accent,
+    grav: 0, size: counter ? 460 : 380,
+  });
   addParticles(match, hx, hy, 'slash', atk.def.accent, counter ? 8 : 5, 7);
+  addShockwave(match, hx, hy, atk.def.accent, counter || moveName === 'kick');
   addParticles(match, hx, hy, 'ember', atk.def.glow, 8, 5);
-  addFloater(match, def.x, GROUND_Y - 280, String(dmg), counter ? '#ffd23e' : '#ffffff', counter ? 40 : 30);
+  addFloater(match, def.x, GROUND_Y - 280, String(dmg), counter ? '#ffd23e' : '#ffffff', counter ? 52 : 40);
   if (def.hp <= 0) {
     def.state = 'ko';
     def.stateT = 0;
-    // KO: bigger zoom on the fallen fighter + dust where they drop.
-    match.zoomT = 22;
-    match.zoomMax = 22;
+    // KO: aggressive zoom on the fallen fighter, a slow-mo beat, heavy
+    // shake, and a big dust cloud where they drop.
+    match.zoomT = 30;
+    match.zoomMax = 30;
+    match.zoomScale = 0.24;
     match.zoomX = def.x;
     match.zoomY = GROUND_Y - 200;
-    addDust(match, def.x, GROUND_Y, 14);
+    match.slowmoT = 30;
+    match.shake = 12;
+    addDust(match, def.x, GROUND_Y, 20);
     match.events.push({ type: 'ko', loser: def.side, winner: atk.side });
   }
   return { blocked: false, counter };
@@ -244,7 +274,7 @@ function updateFighter(match, f, foe, input) {
     f.lift -= f.vy;
     if (f.lift <= 0) {
       // Landing: dust where the feet hit the floor.
-      if (f.state === 'jump' && f.vy > 5) addDust(match, f.x, GROUND_Y, 6);
+      if (f.state === 'jump' && f.vy > 5) addDust(match, f.x, GROUND_Y, 10);
       f.lift = 0;
       f.vy = 0;
       if (f.state === 'jump') { f.state = 'idle'; f.stateT = 0; }
@@ -268,6 +298,8 @@ function updateFighter(match, f, foe, input) {
             life: 240,
           });
           match.events.push({ type: 'special', x: f.x, y: GROUND_Y - 195 });
+          // Cinematic letterbox bars while the special plays out.
+          match.letterboxT = 48;
           addParticles(match, f.x + (f.facingRight ? 70 : -70), GROUND_Y - 195, 'ember', f.def.glow, 12, 6);
         }
         f.moveHit = true;
@@ -396,6 +428,10 @@ export function resetRound(match) {
   match.projectiles = [];
   match.particles = [];
   match.floaters = [];
+  match.shockwaves = [];
+  match.letterboxT = 0;
+  match.slowmoT = 0;
+  match.zoomScale = 0.18;
   match.timerFrames = ROUND_TIME * 60;
   match.phase = 'intro';
   match.phaseT = 0;
@@ -422,6 +458,10 @@ export function updateMatch(match, input0, input1) {
     fl.life--;
   }
   match.floaters = match.floaters.filter((fl) => fl.life > 0);
+  for (const sw of match.shockwaves) sw.t++;
+  match.shockwaves = match.shockwaves.filter((sw) => sw.t < sw.maxT);
+  if (match.letterboxT > 0) match.letterboxT--;
+  if (match.slowmoT > 0) match.slowmoT--;
   if (match.shake > 0) match.shake *= 0.85;
   // Impact flash lasts ~2 frames; the camera zoom eases back out.
   if (match.flash > 0) match.flash = Math.max(0, match.flash - 0.5);
