@@ -121,7 +121,9 @@ async function boot() {
       document.querySelector('h1').style.display = 'none';
       for (const el of document.querySelectorAll('.help, #mute-note')) el.style.display = 'none';
       canvas.style.width = '1280px';
+      canvas.style.display = 'block';
       document.body.style.margin = '0';
+      document.body.style.overflow = 'hidden';
       mode = setupShot(match, SHOT);
       renderer.render(ctx, match, mode, 1200);
       document.title = 'ember-shot-ready';
